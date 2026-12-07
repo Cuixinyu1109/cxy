@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双编码一致性计算器（一致率 / kappa / alpha）</title>
+<style>
+  :root{--bg:#f6f4ef;--panel:#fff;--ink:#23262b;--sub:#6b7280;--line:#e2ded5;--accent:#8e4b3f;--ok:#3f6f5a;--warn:#b4562f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 "PingFang SC","Microsoft YaHei",serif}
+  header{padding:22px 26px 14px;background:#fff;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:19px}
+  header p{margin:6px 0 0;color:var(--sub);font-size:12.5px}
+  .wrap{max-width:1040px;padding:20px 26px 40px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:820px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px}
+  h2{font-size:13.5px;margin:0 0 8px;font-weight:600}
+  textarea{width:100%;height:190px;border:1px solid var(--line);border-radius:4px;padding:8px;font:12.5px/1.6 ui-monospace,Consolas,monospace;resize:vertical;background:#fbfaf7}
+  .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  button{font:12.5px/1 inherit;padding:7px 11px;border:1px solid var(--line);background:#faf8f4;border-radius:4px;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .out{grid-column:1/-1}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:8px}
+  @media(max-width:700px){.grid{grid-template-columns:1fr 1fr}}
+  .kpi{border-left:2px solid var(--line);padding-left:10px}
+  .kpi b{display:block;font:600 24px/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
+  .kpi span{font-size:11.5px;color:var(--sub)}
+  table{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:6px}
+  th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:center}
+  th{color:var(--sub);font-weight:500}
+  td.l{text-align:left}
+  .verdict{margin-top:10px;font-size:12.5px;padding:8px 10px;border-radius:4px;background:#f3efe6}
+  .hint{color:var(--sub);font-size:11.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>双编码一致性计算器</h1>
+  <p>逐行粘贴两位编码者对同一批单元的赋值（0/1，或有序等级）。算一致率、Cohen's kappa、Krippendorff's alpha。纯本机计算。</p>
+</header>
+<div class="wrap">
+  <div class="card">
+    <h2>编码者 A</h2>
+    <textarea id="a" placeholder="每行一个值，例如：&#10;1&#10;0&#10;1"></textarea>
+  </div>
+  <div class="card">
+    <h2>编码者 B</h2>
+    <textarea id="b" placeholder="行数与 A 对齐"></textarea>
+  </div>
+  <div class="row">
+    <button class="primary" onclick="run()">计算</button>
+    <button onclick="demo()">载入示例</button>
+    <button onclick="document.getElementById('a').value='';document.getElementById('b').value='';">清空</button>
+    <label style="font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px">
+      <input type="checkbox" id="ord" onchange="run()"> 按有序等级计算 alpha</label>
+  </div>
+  <div class="card out">
+    <div class="grid">
+      <div class="kpi"><b id="k1">—</b><span>一致率</span></div>
+      <div class="kpi"><b id="k2">—</b><span>Cohen's kappa（合并）</span></div>
+      <div class="kpi"><b id="k3">—</b><span>Krippendorff's alpha</span></div>
+      <div class="kpi"><b id="k4">—</b><span>有效单元 / 不一致</span></div>
+    </div>
+    <table id="tab"></table>
+    <div class="verdict" id="v">等待输入。</div>
+    <div class="hint">阈值（Landis &amp; Koch；Krippendorff）：kappa ≥ 0.80 可靠；0.67–0.80 仅作探索性；&lt; 0.67 须修订编码簿后重编。一致率会被「多数类」抬高，不可单独报告。</div>
+  </div>
+</div>
+<script>
+const N=s=>s.split(/[\s,;]+/).filter(x=>x!=="").map(Number).filter(x=>!isNaN(x));
+const $=s=>document.querySelector(s);
+
+function kappa(v){
+  const n=v.length; if(!n) return null;
+  const po=v.filter(([x,y])=>x===y).length/n;
+  const lv=[...new Set(v.flat())].sort((p,q)=>p-q);
+  let pe=0; lv.forEach(k=>{pe+=(v.filter(([x])=>x===k).length/n)*(v.filter(([,y])=>y===k).length/n)});
+  if(pe>=1) return 1;
+  return (po-pe)/(1-pe);
+}
+function alpha(v,ord){
+  const n=v.length; if(!n) return null;
+  const lv=[...new Set(v.flat())].sort((p,q)=>p-q);
+  if(lv.length<2) return null;
+  const m={}; lv.forEach(k=>m[k]=0);
+  v.forEach(([x,y])=>{m[x]++;m[y]++});
+  const N2=Object.values(m).reduce((a,b)=>a+b,0);
+  const idx=new Map(lv.map((k,i)=>[k,i]));
+  const d2=(c,k)=>{ if(c===k) return 0; if(!ord) return 1;
+    const [lo,hi]=[idx.get(c),idx.get(k)].sort((a,b)=>a-b);
+    let s=0; for(let g=lo;g<=hi;g++) s+=m[lv[g]];
+    return Math.pow(s-(m[c]+m[k])/2,2);
+  };
+  const Do=v.reduce((s,[x,y])=>s+d2(x,y),0)/n;
+  let De=0; lv.forEach(c=>lv.forEach(k=>{De+=m[c]*m[k]*d2(c,k)}));
+  De/=(N2*(N2-1));
+  return De===0?null:1-Do/De;
+}
+function run(){
+  const a=N($("#a").value), b=N($("#b").value);
+  const n=Math.min(a.length,b.length);
+  const v=[]; for(let i=0;i<n;i++) v.push([a[i],b[i]]);
+  if(!n){ $("#v").textContent="等待输入。"; return; }
+  const dis=v.filter(([x,y])=>x!==y).length;
+  const po=1-dis/n, k=kappa(v), al=alpha(v,$("#ord").checked);
+  $("#k1").textContent=(po*100).toFixed(1)+"%";
+  $("#k2").textContent=k===null?"—":k.toFixed(3);
+  $("#k3").textContent=al===null?"—":al.toFixed(3);
+  $("#k4").textContent=n+" / "+dis;
+  const lv=[...new Set(v.flat())].sort((p,q)=>p-q);
+  let html="<thead><tr><th>B \\ A</th>"+lv.map(x=>`<th>${x}</th>`).join("")+"</tr></thead><tbody>";
+  lv.forEach(y=>{ html+=`<tr><th>${y}</th>`+lv.map(x=>`<td>${v.filter(([p,q])=>p===x&&q===y).length}</td>`).join("")+"</tr>" });
+  $("#tab").innerHTML=html+"</tbody>";
+  let verdict;
+  if(k===null) verdict="所有单元完全一致或分布退化，kappa 不可计算；此时一致率与 alpha 仍可报告。";
+  else if(k>=0.8) verdict="kappa "+k.toFixed(3)+"：可靠，可直接用于结论。";
+  else if(k>=0.67) verdict="kappa "+k.toFixed(3)+"：可接受，须在文中标注为探索性结果。";
+  else verdict="kappa "+k.toFixed(3)+"：不可接受。先修编码簿（补正例/反例/边界），再重编；不得据此下结论。";
+  $("#v").textContent=verdict;
+}
+function demo(){
+  const a=[1,1,0,1,0,0,1,1,1,0,0,1,1,0,1,0,1,1,0,1];
+  const b=[1,0,0,1,1,0,1,1,0,0,0,1,1,0,1,1,1,0,0,1];
+  $("#a").value=a.join("\n"); $("#b").value=b.join("\n"); run();
+}
+demo();
+</script>
+</body>
+</html>

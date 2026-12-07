@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PMC 指数离线计算器</title>
+<style>
+  :root{
+    --bg:#f6f4ef; --panel:#fff; --ink:#23262b; --sub:#6b7280; --line:#e2ded5;
+    --accent:#8e4b3f; --ok:#3f6f5a; --warn:#b4562f;
+    --c1:#8e4b3f; --c2:#b08a5a; --c3:#6f8b74; --c4:#5b7b96;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.7 "PingFang SC","Microsoft YaHei","Songti SC",serif;}
+  header{padding:22px 26px 16px;border-bottom:1px solid var(--line);background:#fff}
+  h1{margin:0;font-size:19px;letter-spacing:.5px}
+  header p{margin:6px 0 0;color:var(--sub);font-size:12.5px}
+  .wrap{display:grid;grid-template-columns:1fr 330px;gap:20px;padding:20px 26px 40px;max-width:1180px}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}}
+  .dim{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+  .dim h3{margin:0 0 8px;font-size:13.5px;display:flex;justify-content:space-between;align-items:baseline}
+  .dim h3 span{font-weight:400;color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+  .items{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px}
+  @media (max-width:620px){.items{grid-template-columns:1fr}}
+  label{display:flex;gap:7px;align-items:flex-start;padding:3px 0;font-size:13px;cursor:pointer;color:#31353b}
+  label:hover{color:#000}
+  input[type=checkbox]{margin:3px 0 0;accent-color:var(--accent);width:14px;height:14px;flex:none}
+  label small{display:block;color:var(--sub);font-size:11.5px;line-height:1.45}
+  aside{position:sticky;top:20px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+  .big{font:600 46px/1 "Georgia",serif;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+  .big em{font:400 15px/1 inherit;color:var(--sub);font-style:normal;margin-left:4px}
+  .grade{display:inline-block;margin-top:8px;padding:2px 9px;border-radius:3px;font-size:12px;color:#fff}
+  .meta{color:var(--sub);font-size:12px;margin-top:6px}
+  .bars{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .bar{display:grid;grid-template-columns:34px 1fr 34px;gap:8px;align-items:center;margin:5px 0;font-size:11.5px;color:var(--sub)}
+  .track{height:7px;background:#eee9df;border-radius:4px;overflow:hidden}
+  .fill{height:100%;border-radius:4px;background:var(--c1);transition:width .18s}
+  .btns{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  button{font:12.5px/1 inherit;padding:7px 11px;border:1px solid var(--line);background:#faf8f4;color:var(--ink);border-radius:4px;cursor:pointer}
+  button:hover{background:#f1ece2}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.06)}
+  .hint{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);color:var(--sub);font-size:11.5px}
+  .warnbox{margin-top:10px;font-size:11.5px;color:var(--warn);display:none}
+  @media print{aside{position:static}button{display:none}body{background:#fff}.dim{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>PMC 指数离线计算器</h1>
+  <p>九维 × 四指标，勾选即算。满分为 9；同时给出归一化比例与等级。所有计算在本机完成，不联网。</p>
+</header>
+
+<div class="wrap">
+  <main id="form"></main>
+  <aside>
+    <div class="big" id="pmc">0.00<em>/ 9</em></div>
+    <div class="meta" id="ratio">归一化比例 0.000</div>
+    <div class="grade" id="grade">待完善</div>
+    <div class="bars" id="bars"></div>
+    <div class="btns">
+      <button class="primary" onclick="exportCSV()">导出 CSV</button>
+      <button onclick="demo()">载入示例</button>
+      <button onclick="reset()">清空</button>
+    </div>
+    <div class="warnbox" id="warn"></div>
+    <div class="hint">
+      提示：若某个维度在所有样本上都取同一值（如恒为 0.25），说明该维度被设计成互斥分类，
+      应改为可叠加的属性。勾选后请确认该维度确有区分度。
+    </div>
+  </aside>
+</div>
+
+<script>
+const DIMS = [
+  ["X1","政策文本完备度",[["X1a","援引上位依据"],["X1b","具备条文结构"],["X1c","明确责任分工"],["X1d","明确时限安排"]]],
+  ["X2","政策时效",[["X2a","明确年度节点"],["X2b","规划期表述"],["X2c","中长期战略目标"],["X2d","量化指标"]]],
+  ["X3","发文权威与协同",[["X3a","最高层级发文"],["X3b","多部门联合发文"],["X3c","主管部门主导"],["X3d","跨部门协同表述"]]],
+  ["X4","作用范围",[["X4a","全行业综合"],["X4b","特定业务"],["X4c","重点领域"],["X4d","基础支撑"]]],
+  ["X5","政策工具",[["X5a","财税激励"],["X5b","政府购买与委托"],["X5c","试点探索"],["X5d","标准与目录"]]],
+  ["X6","政策目标",[["X6a","规模与供给扩张"],["X6b","普惠与可及"],["X6c","风险防控"],["X6d","高质量发展"]]],
+  ["X7","覆盖对象",[["X7a","全体对象"],["X7b","老年群体"],["X7c","特殊需要群体"],["X7d","弱势与新业态"]]],
+  ["X8","政策措施",[["X8a","供给侧措施"],["X8b","定价与核算"],["X8c","服务延伸"],["X8d","数据与结算"]]],
+  ["X9","监管保障",[["X9a","准入与备案"],["X9b","信息披露"],["X9c","市场秩序"],["X9d","权益保护"]]]
+];
+const CUTS=[[0.8,"优秀","var(--ok)"],[0.6,"良好","var(--c4)"],[0.4,"合格","var(--c2)"],[0,"待完善","var(--warn)"]];
+const $ = s => document.querySelector(s);
+
+function build(){
+  $("#form").innerHTML = DIMS.map(([id,name,items])=>`
+    <section class="dim" data-dim="${id}">
+      <h3>${id}　${name}<span id="v_${id}">0.00</span></h3>
+      <div class="items">${items.map(([iid,label])=>`
+        <label title="${label}"><input type="checkbox" data-item="${iid}" data-dim="${id}">
+        <span>${iid}　${label}<small></small></span></label>`).join("")}</div>
+    </section>`).join("");
+  document.querySelectorAll("input[type=checkbox]").forEach(c=>c.addEventListener("change",calc));
+}
+
+function calc(){
+  let total=0, vals={};
+  DIMS.forEach(([id])=>{ vals[id]=0; });
+  DIMS.forEach(([id,,items])=>{
+    let n=0; items.forEach(([iid])=>{ if(document.querySelector(`input[data-item="${iid}"]`).checked) n++; });
+    vals[id]=n/items.length; total+=vals[id];
+  });
+  const ratio=total/9;
+  $("#pmc").innerHTML = total.toFixed(2)+"<em>/ 9</em>";
+  $("#ratio").textContent = "归一化比例 "+ratio.toFixed(3);
+  const g = CUTS.find(c=>ratio>=c[0]);
+  const gd = $("#grade"); gd.textContent=g[1]; gd.style.background=g[2];
+  $("#bars").innerHTML = DIMS.map(([id,name])=>`
+    <div class="bar"><span>${id}</span>
+      <span class="track"><span class="fill" style="width:${vals[id]*100}%"></span></span>
+      <span style="text-align:right">${vals[id].toFixed(2)}</span></div>`).join("");
+  window.__vals = vals; window.__total = total;
+  const flat = DIMS.every(([id])=>vals[id]===0.25);
+  const w = $("#warn");
+  if(flat){ w.style.display="block"; w.textContent="注意：九个维度全为 0.25，多为互斥分类所致，请检查指标设计。"; }
+  else { w.style.display="none"; }
+}
+
+function reset(){
+  document.querySelectorAll("input[type=checkbox]").forEach(c=>c.checked=false);
+  calc();
+}
+function demo(){
+  const on=["X1a","X1b","X1c","X3a","X3d","X4a","X5b","X5d","X6b","X6c","X6d","X7a","X7c","X8a","X8c","X8d","X9a","X9b","X9d"];
+  document.querySelectorAll("input[type=checkbox]").forEach(c=>c.checked=on.includes(c.dataset.item));
+  calc();
+}
+function exportCSV(){
+  const rows=[["item","dim","value"]];
+  DIMS.forEach(([id,,items])=>items.forEach(([iid])=>{
+    rows.push([iid,id,document.querySelector(`input[data-item="${iid}"]`).checked?1:0]);
+  }));
+  rows.push(["PMC","",window.__total.toFixed(2)]);
+  rows.push(["ratio","",(window.__total/9).toFixed(3)]);
+  const csv="\ufeff"+rows.map(r=>r.join(",")).join("\r\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download="pmc_scores.csv"; a.click(); URL.revokeObjectURL(a.href);
+}
+build(); calc();
+</script>
+</body>
+</html>
